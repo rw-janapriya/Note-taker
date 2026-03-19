@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notetaker | Your beautiful ideas</title>
+    <meta name="description" content="A beautiful and modern notetaker application.">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Phosphor Icons for modern sleek icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <!-- Export Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/docx@8.2.3/build/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar" id="sidebar">
+            <div class="logo">
+                <div style="display: flex; align-items: center; gap: 12px; flex: 1;">
+                    <i class="ph ph-notebook"></i>
+                    <span>Notetaker</span>
+                </div>
+                <button class="btn-icon" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+                    <i class="ph ph-caret-double-left" id="sidebar-toggle-icon"></i>
+                </button>
+            </div>
+            <nav class="nav-menu">
+                <a href="#" class="nav-item active" id="nav-all-notes"><i class="ph ph-files"></i> <span>All Notes</span></a>
+                <a href="#" class="nav-item" id="nav-trash"><i class="ph ph-trash"></i> <span>Trash</span></a>
+
+                
+                <div class="nav-divider"></div>
+                <div class="nav-section-title">Meetings</div>
+                <button class="nav-item btn-primary" id="btn-record-meeting" style="margin: 0 16px; width: calc(100% - 32px); justify-content: center; padding: 12px; margin-bottom: 8px;">
+                    <i class="ph ph-microphone-stage"></i> <span>Record Meeting</span>
+                </button>
+                <button class="nav-item btn-danger" id="btn-stop-recording-sidebar" style="margin: 0 16px; width: calc(100% - 32px); justify-content: center; padding: 12px; margin-bottom: 8px; display: none; background: var(--danger); color: white;">
+                    <i class="ph ph-stop-circle"></i> <span>Stop Recording</span>
+                </button>
+                <button class="nav-item btn-secondary" id="btn-calendar" style="margin: 0 16px; width: calc(100% - 32px); justify-content: center; padding: 12px;">
+                    <i class="ph ph-calendar"></i> <span>Calendar</span>
+                </button>
+
+
+            </nav>
+
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="top-header">
+                <div class="search-bar">
+                    <i class="ph ph-magnifying-glass"></i>
+                    <input type="text" id="search-input" placeholder="Search your notes...">
+                </div>
+                <div class="header-actions">
+                    <button class="btn-primary" id="btn-new-note">
+                        <i class="ph ph-plus"></i> New Note
+                    </button>
+                    <button class="theme-toggle" id="theme-toggle" aria-label="Toggle Theme">
+                        <i class="ph ph-moon"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- App Content Ends -->
+
+            <div class="notes-grid" id="notes-grid">
+                <!-- Notes will be injected here via JS -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Create/Edit Note Modal -->
+    <div class="modal-overlay" id="note-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <input type="text" id="note-title-input" class="modal-title-input" placeholder="Note Title">
+                <button class="btn-icon" id="btn-close-modal" aria-label="Close Note"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="modal-body">
+                <textarea id="note-body-input" class="modal-body-input" placeholder="Start typing your note..."></textarea>
+            </div>
+            <div class="modal-footer">
+                <div class="modal-actions-left">
+                    <button class="btn-icon dictation-btn" id="btn-dictate-note" title="Dictate Note" aria-label="Dictate Note">
+                        <i class="ph ph-microphone"></i>
+                    </button>
+                    
+                    <div class="font-dropdown" id="font-dropdown-root">
+                        <button class="btn-icon" id="btn-font-edit" title="Font Settings">
+                            <i class="ph ph-text-t"></i>
+                        </button>
+                        <div class="dropdown-menu font-menu" id="font-menu">
+                            <div class="font-controls-container">
+                                <div class="control-group">
+                                    <label>Size (px)</label>
+                                    <input type="number" id="input-font-size-num" value="16" min="8" max="72" class="form-input-small">
+                                </div>
+                                <div class="control-group">
+                                    <label>Family</label>
+                                    <select id="select-font-family-sys" class="form-input-small">
+                                        <option value="inherit">Default</option>
+                                        <option value="'Inter', sans-serif">Inter</option>
+                                        <option value="'Georgia', serif">Georgia</option>
+                                        <option value="'Courier New', monospace">Courier New</option>
+                                        <option value="'Arial', sans-serif">Arial</option>
+                                        <option value="'Verdana', sans-serif">Verdana</option>
+                                        <option value="'Times New Roman', serif">Times New Roman</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="btn-icon" id="btn-save-as" title="Save As" aria-label="Save As">
+                        <i class="ph ph-folder-open"></i>
+                    </button>
+                    <div class="export-dropdown" id="export-dropdown-container">
+                        <button class="btn-secondary" id="btn-export-note" aria-haspopup="true" aria-expanded="false">
+                            <i class="ph ph-export"></i> Export
+                        </button>
+                        <div class="dropdown-menu" id="export-menu">
+                            <button class="dropdown-item" data-format="txt">As .txt</button>
+                            <button class="dropdown-item" data-format="pdf">As .pdf</button>
+                            <button class="dropdown-item" data-format="docx">As .docx</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-actions-right">
+                    <button class="btn-secondary" id="btn-cancel-note">Cancel</button>
+                    <button class="btn-primary" id="btn-save-note">Save Note</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Meeting Setup Modal -->
+    <div class="modal-overlay" id="meeting-setup-modal">
+        <div class="modal-content reschedule-dialog">
+            <div class="modal-header">
+                <h3 class="modal-title-static">Setup Meeting Recording</h3>
+                <button class="btn-icon" id="btn-close-meeting-setup" aria-label="Close"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-bottom: 16px; color: var(--text-secondary); font-size: 14px;">The system will access your microphone and system time to record this meeting fully.</p>
+                <label for="meeting-topic">Meeting Topic:</label>
+                <input type="text" id="meeting-topic" class="form-input" placeholder="e.g. VFX & 3D Animation Sync" required>
+                
+                <label for="meeting-participants">Participants (Comma separated):</label>
+                <input type="text" id="meeting-participants" class="form-input" placeholder="e.g. Alice, Bob, Charlie" required>
+
+                <div id="connection-controls" style="margin-top: 20px; background: rgba(107, 76, 255, 0.05); border: 1px solid var(--accent); border-radius: 12px; padding: 16px;">
+                    <div class="audio-source-control" style="margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 14px; font-weight: 600;"><i class="ph ph-microphone"></i> Microphone </span>
+                            <div id="mic-status-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #ccc;"></div>
+                        </div>
+                        <div style="display: flex; gap: 8px;">
+                            <button class="btn-secondary" id="btn-test-mic" style="flex: 1; padding: 8px; font-size: 13px;">Test Mic</button>
+                            <button class="btn-primary" id="btn-connect-mic" style="flex: 1; padding: 8px; font-size: 13px;">Connect</button>
+                        </div>
+                        <div style="height: 4px; background: rgba(0,0,0,0.05); border-radius: 2px; overflow: hidden;">
+                            <div id="mic-level-bar" style="height: 100%; width: 0%; background: var(--accent); transition: width 0.1s;"></div>
+                        </div>
+                    </div>
+
+                    <div class="audio-source-control" style="display: flex; flex-direction: column; gap: 8px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 14px; font-weight: 600;"><i class="ph ph-speaker-high"></i> System Audio </span>
+                            <div id="system-status-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #ccc;"></div>
+                        </div>
+                        <div style="display: flex; gap: 8px;">
+                            <button class="btn-secondary" id="btn-test-system" style="flex: 1; padding: 8px; font-size: 13px;">Test System</button>
+                            <button class="btn-primary" id="btn-connect-system" style="flex: 1; padding: 8px; font-size: 13px;">Connect</button>
+                        </div>
+                        <div style="height: 4px; background: rgba(0,0,0,0.05); border-radius: 2px; overflow: hidden;">
+                            <div id="system-level-bar" style="height: 100%; width: 0%; background: var(--accent); transition: width 0.1s;"></div>
+                        </div>
+                    </div>
+                    
+                    <div id="capture-instructions" style="margin-top: 12px; font-size: 11px; color: var(--text-secondary); background: rgba(255,255,255,0.5); padding: 8px; border-radius: 6px;">
+                        Note: Select <b>Entire Screen</b> or <b>Chrome Tab</b> and check <b>"Share system audio"</b> when connecting System Audio.
+                    </div>
+                </div>
+
+                <div id="recording-status" style="margin-top: 16px; font-size: 13px; font-weight: 500; text-align: center;"></div>
+                
+                <div style="margin-top: 12px; font-size: 11px; color: var(--text-secondary); text-align: center;">
+                    <i class="ph ph-waveform" style="color: var(--accent);"></i> Both sources will be mixed and transcribed simultaneously.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" id="btn-cancel-meeting">Cancel</button>
+                <button class="btn-primary" id="btn-start-recording"><i class="ph ph-microphone"></i> Start Recording</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Recording Overlay -->
+    <div class="modal-overlay" id="active-recording-modal">
+        <div class="modal-content live-dialog" style="height: 80vh; width: 600px; padding: 24px; display: flex; flex-direction: column;">
+            <div class="recording-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 16px; margin-bottom: 16px;">
+                <div>
+                    <h3 id="active-meeting-title" style="margin: 0; font-size: 18px;">Live Meeting Note</h3>
+                    <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;" id="active-meeting-time">Time: --:--</div>
+                </div>
+                <div class="recording-indicator" style="display: flex; margin: 0; align-items: center; gap: 8px;">
+                    <div style="font-size: 11px; color: var(--text-secondary); background: rgba(0,0,0,0.05); padding: 4px 8px; border-radius: 4px;" id="active-audio-source">Audio: --</div>
+                    <div id="transcription-status-dot" title="Transcription Status" style="width: 8px; height: 8px; border-radius: 50%; background: #ccc;"></div>
+                    <div id="vad-indicator" title="Voice Activity" style="width: 8px; height: 8px; border-radius: 50%; background: #ccc; transition: background 0.2s; box-shadow: 0 0 5px rgba(0,0,0,0.1);"></div>
+                    <canvas id="audio-visualizer" width="100" height="30" style="background: rgba(0,0,0,0.05); border-radius: 4px;"></canvas>
+                    <div class="recording-dot"></div> Live
+                </div>
+            </div>
+            <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; text-align: left;">
+                <div style="font-size: 14px; color: var(--text-secondary); margin-bottom: 8px;">Participants: <span id="active-meeting-participants"></span></div>
+                <div id="speaker-selector-container" style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
+                    <!-- Speaker buttons will be injected here -->
+                </div>
+                <div style="margin-bottom: 12px;">
+                    <div style="font-size: 13px; font-weight: 600; color: var(--accent); margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+                        <i class="ph ph-sparkle"></i> Live Summary
+                    </div>
+                    <div id="live-summary-container" style="background: rgba(107, 76, 255, 0.03); border: 1px dashed var(--accent); border-radius: var(--border-radius); padding: 12px; font-size: 13px; line-height: 1.5; color: var(--text-primary); min-height: 40px;">
+                        Waiting for enough content to summarize...
+                    </div>
+                </div>
+                <div id="live-transcript-container" style="flex: 1; overflow-y: auto; background: var(--bg-surface-hover); border-radius: var(--border-radius); padding: 16px; font-size: 14px; line-height: 1.6; border: 1px solid var(--border-color); white-space: pre-wrap;">
+                    <!-- Realtime transcript text will go here -->
+                </div>
+            </div>
+            <div class="modal-footer" style="padding: 16px 0 0; margin-top: 16px; border-top: none; justify-content: center;">
+                <button class="btn-danger" id="btn-stop-recording" style="width: 100%; padding: 14px;"><i class="ph ph-stop-circle"></i> Stop Recording & Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Calendar Modal -->
+    <div class="modal-overlay" id="calendar-modal">
+        <div class="modal-content calendar-dialog">
+            <div class="modal-header">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <i class="ph ph-calendar" style="font-size: 24px; color: var(--accent-primary);"></i>
+                    <h3 class="modal-title-static">System Calendar</h3>
+                </div>
+                <button class="btn-icon" id="btn-close-calendar" aria-label="Close Calendar"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="modal-body calendar-body">
+                <div class="calendar-controls">
+                    <div class="calendar-nav">
+                        <button class="btn-icon" id="btn-prev-month"><i class="ph ph-caret-left"></i></button>
+                        <h4 id="calendar-current-month">March 2026</h4>
+                        <button class="btn-icon" id="btn-next-month"><i class="ph ph-caret-right"></i></button>
+                    </div>
+                    <div class="calendar-actions">
+                        <button class="btn-secondary" id="btn-import-ics">
+                            <i class="ph ph-upload-simple"></i> Sync System (.ics)
+                        </button>
+                        <input type="file" id="ics-file-input" accept=".ics" style="display: none;">
+                    </div>
+                </div>
+                <div class="calendar-grid-container">
+                    <div class="calendar-weekdays">
+                        <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+                    </div>
+                    <div class="calendar-days" id="calendar-days">
+                        <!-- Days will be injected here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="js/app.js"></script>
+</body>
+</html>
