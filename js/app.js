@@ -103,6 +103,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeSystemStream = null;
     let visualizerAnimationId = null;
 
+    // Debounce helper
+    function debounce(fn, delay) {
+        let timer = null;
+        return function (...args) {
+            clearTimeout(timer);
+            timer = setTimeout(() => fn.apply(this, args), delay);
+        };
+    }
+
+    // Debounced live summary updater – fires at most once per 500ms
+    const debouncedUpdateLiveSummary = debounce(() => updateLiveSummary(), 500);
+
     function getSharedAudioContext() {
         if (!sharedAudioContext) {
             sharedAudioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -113,120 +125,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         return sharedAudioContext;
     }
 
-    // Speech Recognition Setup
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let recognition = null;
-    let isListening = false;
+    // Backend Whisper Transcription Setup
+    let chunkRecorder = null;
+    let chunkInterval = null;
     
-    if (SpeechRecognition) {
-        recognition = new SpeechRecognition();
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.lang = 'en-US';
-
-        recognition.onstart = () => {
-            isListening = true;
-            btnDictate.classList.add('listening');
-            if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#2ecc71';
-        };
-
-        recognition.onresult = (event) => {
-            let interimTranscript = '';
-            let finalTranscript = '';
-
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-                if (event.results[i].isFinal) {
-                    finalTranscript += event.results[i][0].transcript;
-                } else {
-                    interimTranscript += event.results[i][0].transcript;
-                }
-            }
-            
-            if (finalTranscript) {
-                const activeEl = document.activeElement;
-                if (activeEl === titleInput) {
-                    titleInput.value += (titleInput.value ? ' ' : '') + finalTranscript;
-                } else {
-                    bodyInput.value += (bodyInput.value ? ' ' : '') + finalTranscript;
-                    bodyInput.scrollTop = bodyInput.scrollHeight;
-                }
-            }
-        };
-
-        recognition.onerror = (event) => {
-            console.error("Speech recognition error:", event.error);
-            if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#e74c3c';
-            
-            let errMsg = `Transcription Error: ${event.error}`;
-            if (event.error === 'network') errMsg = "Transcription Network Error. Check your internet connection.";
-            if (event.error === 'not-allowed') errMsg = "Microphone Permission Denied for Transcription.";
-            if (event.error === 'service-not-allowed') {
-                errMsg = "Speech Service Not Allowed (Check browser settings). This often means the Web Speech API service (Google Cloud) is unavailable or blocked.";
-                if (!isMeetingRecording) {
-                    alert("Web Speech API service unavailable. Please check your browser settings or try again later.");
-                }
-            }
-            
-            if (isMeetingRecording) {
-                const errDiv = document.createElement('div');
-                errDiv.style.color = 'var(--danger)';
-                errDiv.style.fontWeight = 'bold';
-                errDiv.textContent = `[System]: ${errMsg}`;
-                liveTranscriptContainer.appendChild(errDiv);
-            } else {
-                alert(errMsg);
-            }
-            stopDictation();
-        };
-
-        recognition.onend = () => {
-            if (isMeetingRecording) {
-                if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#ccc';
-                // Handled in specialized meeting onend logic below
-            } else {
-                if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#ccc';
-                stopDictation();
-            }
-        };
-    } else {
-        btnDictate.style.display = 'none'; // Hide if not supported
-        console.warn("Speech Recognition API not supported in this browser.");
-    }
-
+    // (SpeechRecognition has been entirely removed per requirements)
     function toggleDictation() {
-        if (!recognition) return;
-        if (isListening) {
-            stopDictation();
-        } else {
-            startDictation();
-        }
+        alert("Manual dictation is currently unavailable as we have migrated to a meeting-focused Whisper backend.");
     }
-
-    function startDictation() {
-        if (!recognition) return;
-        try {
-            // Check if already listening to avoid DOMException
-            if (isListening) return;
-            recognition.start();
-            console.log("Speech recognition started");
-        } catch(e) {
-            console.error("Could not start recognition:", e);
-            // If already started, just sync the state
-            if (e.name === 'InvalidStateError') {
-                isListening = true;
-                btnDictate.classList.add('listening');
-            }
-        }
-    }
-
-    function stopDictation() {
-        if (!recognition) return;
-        isListening = false;
-        btnDictate.classList.remove('listening');
-        try {
-            recognition.stop();
-        } catch(e) {}
-    }
+    function startDictation() {}
+    function stopDictation() {}
 
 
 
@@ -905,6 +813,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             activeMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
             
+            // Log the selected device to confirm if it's the Virtual Microphone
+            const audioTrack = activeMicStream.getAudioTracks()[0];
+            if (audioTrack) {
+                console.log("Connected Microphone Device:", audioTrack.label);
+            }
+            
             if (micStatusDot) micStatusDot.style.background = '#2ecc71';
             if (btnConnectMic) {
                 btnConnectMic.textContent = 'Connected';
@@ -1029,14 +943,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         recordingStatus.style.color = '#2ecc71';
 
         try {
-            let finalStream;
-            if (activeMicStream && activeSystemStream) {
-                finalStream = await mixAudioStreams(activeMicStream, activeSystemStream);
-            } else if (activeSystemStream) {
-                finalStream = activeSystemStream;
-            } else {
-                finalStream = activeMicStream;
-            }
+            // Always mix streams to ensure a clean audio-only OutputStream 
+            // This strips problematic video tracks from System Audio which break MediaRecorder
+            let finalStream = await mixAudioStreams(activeMicStream, activeSystemStream);
 
             // Resume context if needed
             const ctx = getSharedAudioContext();
@@ -1045,7 +954,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             startVAD(finalStream);
             
             setTimeout(() => {
-                closeMeetingSetup();
+                // Close the meeting setup modal (closeMeetingSetup was undefined)
+                meetingSetupModal.classList.remove('open');
                 startMeetingRecordingFlow(topic, participants, finalStream);
             }, 800);
         } catch (err) {
@@ -1084,13 +994,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const mixedStream = destination.stream;
         
-        // Add video track if present for potential future use (though we focus on audio)
-        if (systemStream) {
-            const videoTrack = systemStream.getVideoTracks()[0];
-            if (videoTrack) {
-                mixedStream.addTrack(videoTrack);
-            }
-        }
+        // Intentionally DO NOT add the video track back. 
+        // Passing a video track into MediaRecorder when configured for audio-only causes it to silently fail and capture 0 bytes.
         
         return mixedStream;
     }
@@ -1205,11 +1110,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             console.log(`Recording stream has ${recordingStream.getAudioTracks().length} audio track(s).`);
             
-            // Use audio/webm, letting the browser decide the optimal supported codec
-            const mimeType = 'audio/webm';
+            // Safely select a supported MIME type, or let the browser pick its default
+            let options = {};
+            if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+                options.mimeType = 'audio/webm;codecs=opus';
+            } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+                options.mimeType = 'audio/webm';
+            } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+                options.mimeType = 'audio/mp4';
+            }
             
-            mediaRecorder = new MediaRecorder(recordingStream, { mimeType });
-            console.log(`MediaRecorder created with default webm format.`);
+            mediaRecorder = new MediaRecorder(recordingStream, options);
+            console.log(`MediaRecorder created. MIME type: ${mediaRecorder.mimeType}`);
             
             mediaRecorder.ondataavailable = (event) => {
                 if (event.data.size > 0) {
@@ -1220,7 +1132,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             mediaRecorder.onerror = (event) => {
                 console.error("MediaRecorder error:", event.error);
-                liveTranscriptContainer.innerHTML += `<div style="color:var(--danger)">Recorder Error: ${event.error.name}</div>`;
+                liveTranscriptContainer.innerHTML += `<div style="color:var(--danger)">Recorder Error: ${event.error ? event.error.name : 'UnknownError'}</div>`;
             };
             
             mediaRecorder.onstop = async () => {
@@ -1231,8 +1143,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                     return;
                 }
                 
-                const blob = new Blob(audioChunks, { type: mimeType });
-                const filename = `${topic.replace(/[^a-z0-9]/gi, '_')}_recording.webm`;
+                const finalMimeType = mediaRecorder.mimeType || 'audio/webm';
+                const blob = new Blob(audioChunks, { type: finalMimeType });
+                
+                // Determine appropriate file extension
+                let ext = 'webm';
+                if (finalMimeType.includes('mp4')) ext = 'mp4';
+                else if (finalMimeType.includes('ogg')) ext = 'ogg';
+
+                const filename = `${topic.replace(/[^a-z0-9]/gi, '_')}_recording.${ext}`;
                 
                 console.log(`Blob created: ${blob.size} bytes. Saving to Downloads...`);
                 
@@ -1299,25 +1218,47 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('btn-stop-recording-sidebar').style.display = 'flex';
         }
 
-        if (recognition) {
-            recognition.onresult = handleMeetingRecognitionResult;
-            try {
-                // If it was somehow already running, stop it and restart
-                if (isListening) recognition.stop();
-                setTimeout(() => {
-                    try {
-                        recognition.start();
-                    } catch (e) {
-                        console.error("SpeechRecognition start error:", e);
-                        liveTranscriptContainer.innerHTML += `<div style="color:var(--danger)">Transcription failed to start.</div>`;
-                    }
-                }, 100);
-            } catch (e) {
-                console.error("Could not start meeting recognition:", e);
-            }
-        } else {
-            liveTranscriptContainer.innerHTML = '<div style="color:var(--danger)">Speech Recognition API not supported in this browser.</div>';
+        // Setup chunkRecorder for Whisper backend transcription
+        let chunkOptions = {};
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+            chunkOptions.mimeType = 'audio/webm;codecs=opus';
+        } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+            chunkOptions.mimeType = 'audio/webm';
+        } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+            chunkOptions.mimeType = 'audio/mp4';
         }
+
+        if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#2ecc71';
+
+        chunkRecorder = new MediaRecorder(stream, chunkOptions);
+        chunkRecorder.ondataavailable = async (e) => {
+            if (e.data.size > 0 && isMeetingRecording) {
+                const formData = new FormData();
+                formData.append('audio', new Blob([e.data], { type: chunkRecorder.mimeType }), 'chunk.webm');
+                
+                try {
+                    const res = await fetch('http://localhost:8001/upload-audio', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const data = await res.json();
+                    if (data.text && data.text.trim().length > 0) {
+                        appendTranscript(data.text);
+                    }
+                } catch (err) {
+                    console.error("Transcription fetch error:", err);
+                    if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#e74c3c';
+                }
+            }
+        };
+        
+        chunkRecorder.start();
+        chunkInterval = setInterval(() => {
+            if (chunkRecorder && chunkRecorder.state !== 'inactive') {
+                chunkRecorder.stop();
+                chunkRecorder.start();
+            }
+        }, 3000);
     }
 
     function setupSpeakerSelector() {
@@ -1378,80 +1319,32 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (summary && !summary.includes("No significant content to summarize yet.")) {
             if (liveSummaryContainer) {
                 liveSummaryContainer.innerHTML = summary.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+                // Trigger streaming flash animation
+                liveSummaryContainer.classList.remove('summary-updating');
+                // Force reflow so re-adding the class restarts the animation
+                void liveSummaryContainer.offsetWidth;
+                liveSummaryContainer.classList.add('summary-updating');
             }
         }
     }
 
-    function handleMeetingRecognitionResult(event) {
-        let interimTranscript = '';
-        let finalSegment = '';
-
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-            if (event.results[i].isFinal) {
-                finalSegment += event.results[i][0].transcript;
-            } else {
-                interimTranscript += event.results[i][0].transcript;
-            }
+    function appendTranscript(text) {
+        if (!text || !isMeetingRecording) return;
+        const formattedSegment = (lastSpeakerInTranscript !== currentSpeaker ? `[${currentSpeaker}]: ` : '') + text;
+        meetingTranscript += (meetingTranscript ? ' ' : '') + formattedSegment;
+        
+        const p = document.createElement('div');
+        p.textContent = formattedSegment;
+        p.className = 'transcript-segment';
+        if (lastSpeakerInTranscript !== currentSpeaker) {
+            p.classList.add('new-speaker');
         }
         
-        if (interimTranscript) {
-            if (!interimElement) {
-                interimElement = document.createElement('div');
-                interimElement.className = 'transcript-interim';
-                liveTranscriptContainer.appendChild(interimElement);
-            }
-            interimElement.textContent = (lastSpeakerInTranscript !== currentSpeaker ? `[${currentSpeaker}]: ` : '') + interimTranscript;
-            liveTranscriptContainer.scrollTop = liveTranscriptContainer.scrollHeight;
-        }
+        liveTranscriptContainer.appendChild(p);
+        liveTranscriptContainer.scrollTop = liveTranscriptContainer.scrollHeight;
+        lastSpeakerInTranscript = currentSpeaker;
 
-        if (finalSegment) {
-            if (interimElement) {
-                interimElement.remove();
-                interimElement = null;
-            }
-
-            const formattedSegment = (lastSpeakerInTranscript !== currentSpeaker ? `[${currentSpeaker}]: ` : '') + finalSegment;
-            meetingTranscript += formattedSegment + ' ';
-            
-            const p = document.createElement('div');
-            p.textContent = formattedSegment;
-            p.className = 'transcript-segment';
-            if (lastSpeakerInTranscript !== currentSpeaker) {
-                p.classList.add('new-speaker');
-            }
-            
-            liveTranscriptContainer.appendChild(p);
-            liveTranscriptContainer.scrollTop = liveTranscriptContainer.scrollHeight;
-            lastSpeakerInTranscript = currentSpeaker;
-
-            // Trigger proactive summary update
-            updateLiveSummary();
-        }
-    }
-
-    // Consolidated recognition.onend — handles both meeting auto-restart and normal dictation.
-    // This replaces the global handler set earlier and must be the single onend definition.
-    if (recognition) {
-        recognition.onend = () => {
-            if (isMeetingRecording) {
-                console.log("Speech recognition ended during meeting, auto-restarting...");
-                if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#f39c12'; // orange = restarting
-                try {
-                    setTimeout(() => {
-                        if (isMeetingRecording) {
-                            recognition.start();
-                            console.log("Recognition restarted.");
-                        }
-                    }, 200); // Small delay to avoid rapid restart loops
-                } catch (e) {
-                    console.error("Recognition restart failed:", e);
-                    if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#e74c3c';
-                }
-            } else {
-                if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#ccc';
-                stopDictation();
-            }
-        };
+        updateLiveSummary(); // Proactive update
     }
 
     const handleStopRecordingFlow = async () => {
@@ -1468,31 +1361,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.removeEventListener('keydown', handleSpeakerKeyboardShortcut);
             stopVAD();
 
-            if (recognition) {
-                try {
-                    recognition.stop();
-                } catch (e) {
-                    console.warn("Recognition stop failed:", e);
-                }
-                // Restore original handler
-                recognition.onresult = (event) => {
-                    let finalTranscript = '';
-                    for (let i = event.resultIndex; i < event.results.length; ++i) {
-                        if (event.results[i].isFinal) {
-                            finalTranscript += event.results[i][0].transcript;
-                        }
-                    }
-                    if (finalTranscript) {
-                        const activeEl = document.activeElement;
-                        if (activeEl === titleInput) {
-                            titleInput.value += (titleInput.value ? ' ' : '') + finalTranscript;
-                        } else {
-                            bodyInput.value += (bodyInput.value ? ' ' : '') + finalTranscript;
-                            bodyInput.scrollTop = bodyInput.scrollHeight;
-                        }
-                    }
-                };
+            if (chunkInterval) {
+                clearInterval(chunkInterval);
+                chunkInterval = null;
             }
+            if (chunkRecorder && chunkRecorder.state !== 'inactive') {
+                chunkRecorder.stop();
+            }
+            if (transcriptionStatusDot) transcriptionStatusDot.style.background = '#ccc';
 
             // Wait a brief moment to ensure MediaRecorder onstop has triggered and assembled the blob
             setTimeout(async () => {
@@ -1501,14 +1377,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const participants = activeMeetingParticipants ? activeMeetingParticipants.textContent : '';
                 const recordDate = new Date().toLocaleString();
                 
-                // Generate Final Summary
-                const summary = summarizeTranscript(meetingTranscript);
+                // Return full raw transcript exactly as spoken
+                const exactTranscript = meetingTranscript || '[No audio was transcribed during this session.]';
 
                 await createNote({
                     title: `Meeting Note - ${recordDate}`,
-                    transcript: meetingTranscript || '[No audio was transcribed during this session.]',
-                    summary: summary,
-                    content: `Meeting: ${topic}\nDate: ${recordDate}\nParticipants: ${participants}\n\n--- Summary ---\n${summary}\n\n--- Full Transcript ---\n\n${meetingTranscript || '[No audio was transcribed during this session.]'}`
+                    transcript: exactTranscript,
+                    summary: exactTranscript,
+                    content: `Meeting: ${topic}\nDate: ${recordDate}\nParticipants: ${participants}\n\n--- Full Transcript ---\n\n${exactTranscript}`
                 });
                 
                 // Update Dashboard immediately
@@ -1538,67 +1414,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
     function summarizeTranscript(text) {
-        const threshold = isMeetingRecording ? 20 : 50; 
-        if (!text || text.trim().length < threshold) return "No significant content to summarize yet.";
-
-        // Split by punctuation OR a fallback separator (long pauses, "and", "but") if no punctuation exists
-        let sentences = text.match(/[^.!?]+[.!?]+/g);
-        
-        if (!sentences) {
-            // Fallback for non-punctuated text: split by common conjunctions or length
-            sentences = text.split(/\s(?:and|but|so|then)\s/i);
-            if (sentences.length <= 1 && text.length > 50) {
-                // Last resort: split roughly into chunks
-                const words = text.split(/\s+/);
-                sentences = [];
-                for (let i = 0; i < words.length; i += 15) {
-                    sentences.push(words.slice(i, i + 15).join(' '));
-                }
-            }
-        }
-        
-        if (!sentences || sentences.length <= 1) return text;
-
-        const actionKeywords = ['need', 'action', 'must', 'should', 'will', 'do', 'go', 'send', 'email', 'schedule'];
-        const discussionKeywords = ['discussed', 'talked', 'think', 'idea', 'maybe', 'consider', 'about', 'decided'];
-        
-        let actions = [];
-        let discussions = [];
-        let keyPoints = [];
-        
-        sentences.forEach(s => {
-            const lowerS = s.toLowerCase();
-            let isAction = false;
-            let isDiscussion = false;
-            
-            for (let word of actionKeywords) {
-                if (lowerS.includes(word)) { actions.push(s.trim()); isAction = true; break; }
-            }
-            if (!isAction) {
-                for (let word of discussionKeywords) {
-                    if (lowerS.includes(word)) { discussions.push(s.trim()); isDiscussion = true; break; }
-                }
-            }
-            if (!isAction && !isDiscussion) {
-                keyPoints.push(s.trim());
-            }
-        });
-
-        // Limit lists to look like a summary
-        keyPoints = keyPoints.slice(0, 3);
-        discussions = discussions.slice(0, 3);
-        actions = actions.slice(0, 3);
-
-        let formattedSummary = `**Key points:**\n`;
-        formattedSummary += keyPoints.length > 0 ? keyPoints.map(k => `- ${k}`).join('\n') : '- Discussed ongoing topics.';
-        
-        formattedSummary += `\n\n**Important discussions:**\n`;
-        formattedSummary += discussions.length > 0 ? discussions.map(d => `- ${d}`).join('\n') : '- General conversation points.';
-        
-        formattedSummary += `\n\n**Action items:**\n`;
-        formattedSummary += actions.length > 0 ? actions.map(a => `- ${a}`).join('\n') : '- No specific action items identified yet.';
-        
-        return formattedSummary;
+        // Return 100% raw, exact transcription instead of summarized or interpreted text.
+        // Disabled any NLP/summarization logic to return the full transcript exactly as spoken.
+        if (!text || text.trim().length === 0) return "Waiting for audio...";
+        return text;
     }
 
     // Helpers
