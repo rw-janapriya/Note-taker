@@ -15,7 +15,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://unpkg.com/docx@8.2.3/build/index.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=2">
+    <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
     <div class="app-container">
@@ -47,7 +48,11 @@
                     <i class="ph ph-calendar"></i> <span>Calendar</span>
                 </button>
 
-
+                <div class="nav-divider"></div>
+                <div class="nav-section-title">FOLDERS</div>
+                <button class="nav-item btn-secondary" id="btn-add-folder" style="margin: 0 16px; width: calc(100% - 32px); justify-content: flex-start; padding: 10px 12px; font-size: 13px; margin-bottom: 8px;">
+                    <i class="ph ph-plus-circle"></i> <span>Create Folder</span>
+                </button>
             </nav>
 
         </aside>
@@ -70,6 +75,9 @@
             </header>
 
             <!-- App Content Ends -->
+            <div id="folders-container" class="folders-section" style="display: none;">
+                <!-- Dashboard folders will be injected here -->
+            </div>
 
             <div class="notes-grid" id="notes-grid">
                 <!-- Notes will be injected here via JS -->
@@ -132,7 +140,12 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-actions-right">
+                <div class="modal-actions-right" style="display: flex; align-items: center; gap: 12px;">
+                    <div class="folder-selection">
+                        <select id="note-folder-select" class="form-input-small" style="margin: 0; min-width: 120px;">
+                            <option value="">No Folder</option>
+                        </select>
+                    </div>
                     <button class="btn-secondary" id="btn-cancel-note">Cancel</button>
                     <button class="btn-primary" id="btn-save-note">Save Note</button>
                 </div>
@@ -162,6 +175,14 @@
                             <span style="font-size: 14px; font-weight: 600;"><i class="ph ph-microphone"></i> Microphone </span>
                             <div id="mic-status-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #ccc;"></div>
                         </div>
+                        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px;">
+                            <select id="mic-select" class="form-input" style="flex: 1; font-size: 12px; padding: 8px; height: 36px; margin-bottom: 0;">
+                                <option value="">Detecting microphones...</option>
+                            </select>
+                            <button class="btn-icon" id="btn-refresh-mics" title="Refresh Microphone List" style="padding: 8px; background: rgba(0,0,0,0.05); border-radius: 8px;">
+                                <i class="ph ph-arrows-counter-clockwise"></i>
+                            </button>
+                        </div>
                         <div style="display: flex; gap: 8px;">
                             <button class="btn-secondary" id="btn-test-mic" style="flex: 1; padding: 8px; font-size: 13px;">Test Mic</button>
                             <button class="btn-primary" id="btn-connect-mic" style="flex: 1; padding: 8px; font-size: 13px;">Connect</button>
@@ -184,9 +205,12 @@
                             <div id="system-level-bar" style="height: 100%; width: 0%; background: var(--accent); transition: width 0.1s;"></div>
                         </div>
                     </div>
-                    
+                    <div id="virtual-mic-hint" style="margin-top: 12px; font-size: 11px; color: #2ecc71; background: rgba(46, 204, 113, 0.1); padding: 8px; border-radius: 6px; border: 1px solid #2ecc71; display: none;">
+                        <i class="ph ph-sparkle"></i> <b>Virtual Mic Detected!</b> Select it in the Microphone list to capture both your voice and system audio effortlessly.
+                    </div>
+
                     <div id="capture-instructions" style="margin-top: 12px; font-size: 11px; color: var(--text-secondary); background: rgba(255,255,255,0.5); padding: 8px; border-radius: 6px;">
-                        Note: Select <b>Entire Screen</b> or <b>Chrome Tab</b> and check <b>"Share system audio"</b> when connecting System Audio.
+                        Note: On Linux, select <b>Entire Screen</b> or <b>Chrome Tab</b> and check <b>"Share system audio"</b> in the browser picker.
                     </div>
                 </div>
 
@@ -259,7 +283,10 @@
                         <h4 id="calendar-current-month">March 2026</h4>
                         <button class="btn-icon" id="btn-next-month"><i class="ph ph-caret-right"></i></button>
                     </div>
-                    <div class="calendar-actions">
+                    <div class="calendar-actions" style="display: flex; gap: 12px; align-items: center;">
+                        <button class="btn-primary" id="btn-schedule-event">
+                            <i class="ph ph-plus"></i> Schedule Event
+                        </button>
                         <button class="btn-secondary" id="btn-import-ics">
                             <i class="ph ph-upload-simple"></i> Sync System (.ics)
                         </button>
@@ -274,6 +301,64 @@
                         <!-- Days will be injected here -->
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Event Scheduling Modal -->
+    <div class="modal-overlay" id="event-modal">
+        <div class="modal-content reschedule-dialog" style="width: 400px; padding: 24px;">
+            <div class="modal-header" style="margin-bottom: 20px;">
+                <h3 class="modal-title-static">Schedule Event</h3>
+                <button class="btn-icon" id="btn-close-event-modal" aria-label="Close"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="modal-body" style="text-align: left;">
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px;">Event Title:</label>
+                    <input type="text" id="event-title" class="form-input" placeholder="e.g. Project Review" required>
+                </div>
+                <div style="display: flex; gap: 16px; margin-bottom: 16px;">
+                    <div style="flex: 1;">
+                        <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px;">Date:</label>
+                        <input type="date" id="event-date" class="form-input" required>
+                    </div>
+                    <div style="flex: 1;">
+                        <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px;">Time:</label>
+                        <input type="time" id="event-time" class="form-input" required>
+                    </div>
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px;">Link to Existing Note (Optional):</label>
+                    <select id="event-note-link" class="form-input" style="width: 100%;">
+                        <option value="">No link</option>
+                        <!-- Notes will be injected here -->
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer" style="margin-top: 12px; border-top: none; padding: 0; justify-content: flex-end; gap: 12px;">
+                <button class="btn-secondary" id="btn-cancel-event">Cancel</button>
+                <button class="btn-primary" id="btn-save-event">Save Event</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Folder Creation Modal -->
+    <div class="modal-overlay" id="folder-modal">
+        <div class="modal-content reschedule-dialog" style="width: 400px; padding: 24px; height: auto;">
+            <div class="modal-header" style="margin-bottom: 20px;">
+                <h3 class="modal-title-static">Create New Folder</h3>
+                <button class="btn-icon" id="btn-close-folder-modal" aria-label="Close"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="modal-body" style="text-align: left; padding: 0;">
+                <div style="margin-bottom: 20px;">
+                    <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px;">Folder Name:</label>
+                    <input type="text" id="folder-name-input" class="form-input" placeholder="e.g. Project Alpha" required>
+                    <div id="folder-error" style="color: var(--danger); font-size: 12px; margin-top: 4px; display: none;">Folder name already exists!</div>
+                </div>
+            </div>
+            <div class="modal-footer" style="margin-top: 12px; border-top: none; padding: 0; justify-content: flex-end; gap: 12px;">
+                <button class="btn-secondary" id="btn-cancel-folder">Cancel</button>
+                <button class="btn-primary" id="btn-confirm-folder">Create Folder</button>
             </div>
         </div>
     </div>
