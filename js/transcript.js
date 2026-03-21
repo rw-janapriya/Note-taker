@@ -26,12 +26,23 @@ export function startTranscription(stream, onTranscript) {
                     method: 'POST',
                     body: formData
                 });
+
+                if (!res.ok) {
+                    const errorMsg = `Server responded with ${res.status}: ${res.statusText}`;
+                    console.error("Transcription fetch error:", errorMsg);
+                    throw new Error(errorMsg);
+                }
+
                 const data = await res.json();
                 if (data.text && data.text.trim().length > 0) {
                     onTranscript(data.text);
                 }
             } catch (err) {
-                console.error("Transcription fetch error:", err);
+                if (err.name === 'TypeError' && err.message === 'Failed to fetch') {
+                    console.error("Transcription fetch error: Connection refused. Is the backend running on http://localhost:8001?");
+                } else {
+                    console.error("Transcription fetch error:", err);
+                }
             }
         }
     };

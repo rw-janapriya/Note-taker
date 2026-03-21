@@ -6,10 +6,15 @@ import shutil
 
 app = FastAPI()
 
-# Allow CORS so the frontend at port 8000 can communicate with us
+# Allow CORS for the frontend on port 8000
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Adjust in production
+    allow_origins=[
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://localhost:8001",
+        "http://127.0.0.1:8001"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
