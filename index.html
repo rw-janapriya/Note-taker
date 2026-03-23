@@ -15,7 +15,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://unpkg.com/docx@8.2.3/build/index.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
-    <link rel="stylesheet" href="css/style.css?v=2">
+    <link rel="stylesheet" href="css/style.css?v=3">
     <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
@@ -209,8 +209,8 @@
                         <i class="ph ph-sparkle"></i> <b>Virtual Mic Detected!</b> Select it in the Microphone list to capture both your voice and system audio effortlessly.
                     </div>
 
-                    <div id="capture-instructions" style="margin-top: 12px; font-size: 11px; color: var(--text-secondary); background: rgba(255,255,255,0.5); padding: 8px; border-radius: 6px;">
-                        Note: On Linux, select <b>Entire Screen</b> or <b>Chrome Tab</b> and check <b>"Share system audio"</b> in the browser picker.
+                    <div id="capture-instructions" style="margin-top: 12px; font-size: 11px; color: var(--text-secondary); background: rgba(255,255,255,0.08); padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); line-height: 1.4;">
+                        <i class="ph ph-info" style="color: var(--accent);"></i> <b>Linux Users:</b> System audio sharing is usually only supported when selecting a <b>Chrome Tab</b>. For full-system audio, please use the <b>Virtual Mic</b> if available.
                     </div>
                 </div>
 
@@ -363,6 +363,6 @@
         </div>
     </div>
 
-    <script type="module" src="js/app.js"></script>
+    <script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

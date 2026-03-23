@@ -1,5 +1,5 @@
 import * as storage from './storage.js';
-import * as audio from './audio.js';
+import * as audio from './audio.js?v=3';
 import * as transcript from './transcript.js';
 import * as summary from './summary.js';
 import * as calendar from './calendar.js';

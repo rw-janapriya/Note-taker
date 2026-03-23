@@ -45,7 +45,7 @@ export async function connectSystemAudio() {
     if (activeSystemStream.getAudioTracks().length === 0) {
         activeSystemStream.getTracks().forEach(t => t.stop());
         activeSystemStream = null;
-        throw new Error("No audio tracks found. On Linux/Chrome, you must select 'Entire Screen' or 'Tab' and check 'Share system audio'. Please try again.");
+        throw new Error("No audio tracks found. On Linux, system audio sharing is usually only available when you select a 'Chrome Tab' and check 'Share tab audio'. Please try again with a tab.");
     }
 
     return activeSystemStream;
