@@ -37,16 +37,42 @@ export async function connectSystemAudio() {
         activeSystemStream = null;
     }
 
-    activeSystemStream = await navigator.mediaDevices.getDisplayMedia({ 
-        video: true, 
-        audio: true 
-    });
+    try {
+        activeSystemStream = await navigator.mediaDevices.getDisplayMedia({ 
+            video: true, 
+            audio: true 
+        });
+    } catch (err) {
+        // User cancelled the picker dialog
+        throw new Error("Screen share was cancelled. To capture system audio, select a Chrome Tab and check 'Share tab audio', or use the Virtual Mic option.");
+    }
+
+    // Stop video tracks immediately — we only need the audio
+    activeSystemStream.getVideoTracks().forEach(t => t.stop());
 
     if (activeSystemStream.getAudioTracks().length === 0) {
         activeSystemStream.getTracks().forEach(t => t.stop());
         activeSystemStream = null;
-        throw new Error("No audio tracks found. On Linux, system audio sharing is usually only available when you select a 'Chrome Tab' and check 'Share tab audio'. Please try again with a tab.");
+        throw new Error("NO_AUDIO_TRACKS");
     }
+
+    return activeSystemStream;
+}
+
+/**
+ * Connect system audio via a Virtual Mic device (PulseAudio loopback).
+ * This is the reliable path on Linux — it captures both mic + system audio
+ * through a single getUserMedia call.
+ */
+export async function connectSystemViaVirtualMic(deviceId) {
+    if (activeSystemStream) {
+        activeSystemStream.getTracks().forEach(t => t.stop());
+        activeSystemStream = null;
+    }
+
+    activeSystemStream = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId } }
+    });
 
     return activeSystemStream;
 }

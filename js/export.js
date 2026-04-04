@@ -2,6 +2,9 @@
  * Export Module - Manages exporting notes to various formats
  */
 
+import * as docx from 'https://cdn.jsdelivr.net/npm/docx@8.2.3/+esm';
+
+
 export function exportAsTxt(title, content, filename) {
     const textToSave = `${title}\n\n${content}`;
     const blob = new Blob([textToSave], { type: "text/plain;charset=utf-8" });
@@ -53,7 +56,7 @@ export async function exportAsPdf(title, content, filename) {
 }
 
 export async function exportAsDocx(title, content, filename) {
-    const { Document, Packer, Paragraph, TextRun, HeadingLevel } = window.docx;
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel } = docx;
     
     const paragraphs = content.split('\n').map(text => {
         return new Paragraph({

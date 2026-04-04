@@ -3,65 +3,75 @@
  */
 
 let chunkRecorder = null;
-let chunkInterval = null;
+let headerBlob = null;
+let consecutiveErrors = 0;
+const MAX_ERRORS_BEFORE_NOTIFY = 3;
 
-export function startTranscription(stream, onTranscript) {
+/**
+ * @param {MediaStream} stream - The audio stream to transcribe
+ * @param {function(string)} onTranscript - Called with each new transcript text
+ * @param {function(string)} [onError] - Called when the backend is repeatedly unreachable
+ */
+export function startTranscription(stream, onTranscript, onError) {
     let chunkOptions = {};
     if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
         chunkOptions.mimeType = 'audio/webm;codecs=opus';
     } else if (MediaRecorder.isTypeSupported('audio/webm')) {
         chunkOptions.mimeType = 'audio/webm';
-    } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-        chunkOptions.mimeType = 'audio/mp4';
     }
 
+    headerBlob = null;
+    consecutiveErrors = 0;
     chunkRecorder = new MediaRecorder(stream, chunkOptions);
+    
     chunkRecorder.ondataavailable = async (e) => {
         if (e.data.size > 0) {
+            // The first chunk contains the WebM header — it has no speech data, skip sending
+            if (!headerBlob) {
+                headerBlob = e.data;
+                return; // Nothing to transcribe in the header-only chunk
+            }
+
+            // Prepend header to make each chunk a valid standalone WebM file
+            const blobToSend = new Blob([headerBlob, e.data], { type: chunkRecorder.mimeType });
+
             const formData = new FormData();
-            formData.append('audio', new Blob([e.data], { type: chunkRecorder.mimeType }), 'chunk.webm');
+            formData.append('audio', blobToSend, 'chunk.webm');
             
             try {
-                const res = await fetch('http://localhost:8001/upload-audio', {
+                const res = await fetch('http://127.0.0.1:8001/upload-audio', {
                     method: 'POST',
                     body: formData
                 });
 
-                if (!res.ok) {
-                    const errorMsg = `Server responded with ${res.status}: ${res.statusText}`;
-                    console.error("Transcription fetch error:", errorMsg);
-                    throw new Error(errorMsg);
-                }
-
-                const data = await res.json();
-                if (data.text && data.text.trim().length > 0) {
-                    onTranscript(data.text);
+                if (res.ok) {
+                    consecutiveErrors = 0; // Reset error count on success
+                    const data = await res.json();
+                    if (data.text && data.text.trim().length > 0) {
+                        onTranscript(data.text);
+                    }
+                } else {
+                    console.warn(`Transcription backend returned ${res.status}`);
                 }
             } catch (err) {
-                if (err.name === 'TypeError' && err.message === 'Failed to fetch') {
-                    console.error("Transcription fetch error: Connection refused. Is the backend running on http://localhost:8001?");
-                } else {
-                    console.error("Transcription fetch error:", err);
+                consecutiveErrors++;
+                console.error("Transcription fetch error:", err);
+                // Notify the caller after repeated failures so the UI can show an error
+                if (consecutiveErrors === MAX_ERRORS_BEFORE_NOTIFY && typeof onError === 'function') {
+                    onError('⚠️ Cannot reach the Whisper backend at localhost:8001. Make sure the Python server is running.');
                 }
             }
         }
     };
     
-    chunkRecorder.start();
-    chunkInterval = setInterval(() => {
-        if (chunkRecorder && chunkRecorder.state !== 'inactive') {
-            chunkRecorder.stop();
-            chunkRecorder.start();
-        }
-    }, 3000);
+    // Start with a 1000ms timeslice for near real-time updates
+    chunkRecorder.start(1000);
 }
 
 export function stopTranscription() {
-    if (chunkInterval) {
-        clearInterval(chunkInterval);
-        chunkInterval = null;
-    }
     if (chunkRecorder && chunkRecorder.state !== 'inactive') {
         chunkRecorder.stop();
     }
+    headerBlob = null;
+    consecutiveErrors = 0;
 }

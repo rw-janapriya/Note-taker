@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Meetings
     const btnRecordMeeting = document.getElementById('btn-record-meeting');
+    const btnStopRecordingSidebar = document.getElementById('btn-stop-recording-sidebar');
     const meetingSetupModal = document.getElementById('meeting-setup-modal');
     const btnCloseMeetingSetup = document.getElementById('btn-close-meeting-setup');
     const btnCancelMeeting = document.getElementById('btn-cancel-meeting');
@@ -249,22 +250,26 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        const note = storage.saveNote({
-            id: currentEditingId,
-            title,
-            transcript: transcriptText,
-            summary: transcriptText,
-            folderId,
-            isEvent: true // AUTOMATICALLY mark as event
-        });
-
-        if (folderId) {
-            storage.addNoteToFolder(note.id, folderId);
-        }
-
+        // --- IMMEDIATE UI FEEDBACK ---
         closeNoteModal();
-        refreshDashboard();
-        refreshFolders();
+
+        // --- DEFER HEAVY PROCESSING ---
+        setTimeout(async () => {
+            const note = storage.saveNote({
+                id: currentEditingId,
+                title,
+                transcript: transcriptText,
+                summary: transcriptText,
+                folderId,
+                isEvent: true 
+            });
+
+            if (folderId) {
+                storage.addNoteToFolder(note.id, folderId);
+            }
+            refreshDashboard();
+            refreshFolders();
+        }, 0);
     };
 
     const saveEvent = () => {
@@ -371,7 +376,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             isMeetingRecording = true;
             meetingTranscript = '';
-            liveTranscriptContainer.innerHTML = '';
+            liveTranscriptContainer.innerHTML = '<span style="color: var(--text-secondary); font-size: 13px;">Connecting to Whisper backend...</span>';
             liveSummaryContainer.textContent = 'Waiting for audio...';
             
             participantsList = participants.split(',').map(p => p.trim());
@@ -383,11 +388,21 @@ document.addEventListener('DOMContentLoaded', async () => {
             activeMeetingParticipants.textContent = participantsList.join(', ');
             activeRecordingModal.classList.add('open');
 
+            // Show sidebar stop button while recording
+            if (btnStopRecordingSidebar) btnStopRecordingSidebar.style.display = 'flex';
+            if (btnRecordMeeting) btnRecordMeeting.style.display = 'none';
+
             audio.startVisualizer(mixedStream, document.getElementById('audio-visualizer'), vadIndicator);
             
             transcript.startTranscription(mixedStream, (text) => {
+                // Clear the "Connecting..." placeholder on first real transcript
+                const placeholder = liveTranscriptContainer.querySelector('span');
+                if (placeholder) placeholder.remove();
                 appendTranscript(text);
                 summary.updateLiveSummary(meetingTranscript, liveSummaryContainer);
+            }, (errorMsg) => {
+                // Show backend error inside the transcript panel
+                liveTranscriptContainer.innerHTML = `<div style="color: #e74c3c; font-size: 13px; padding: 8px; background: rgba(231,76,60,0.08); border-radius: 8px; border: 1px solid rgba(231,76,60,0.3);">${errorMsg}</div>`;
             });
 
             audioChunks = [];
@@ -406,13 +421,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     const appendTranscript = (text) => {
-        const formatted = (lastSpeakerInTranscript !== currentSpeaker ? `[${currentSpeaker}]: ` : '') + text;
+        if (!text.trim()) return;
+        
+        const isNewSpeaker = lastSpeakerInTranscript !== currentSpeaker;
+        const formatted = (isNewSpeaker ? `[${currentSpeaker}]: ` : '') + text;
         meetingTranscript += (meetingTranscript ? ' ' : '') + formatted;
         
-        const div = document.createElement('div');
-        div.className = 'transcript-segment' + (lastSpeakerInTranscript !== currentSpeaker ? ' new-speaker' : '');
-        div.textContent = formatted;
-        liveTranscriptContainer.appendChild(div);
+        // --- EFFICIENT RENDERING ---
+        // If same speaker, append to last div instead of creating a new one
+        if (!isNewSpeaker && liveTranscriptContainer.lastElementChild) {
+            liveTranscriptContainer.lastElementChild.textContent += ' ' + text;
+        } else {
+            const div = document.createElement('div');
+            div.className = 'transcript-segment' + (isNewSpeaker ? ' new-speaker' : '');
+            div.textContent = formatted;
+            liveTranscriptContainer.appendChild(div);
+        }
+        
         liveTranscriptContainer.scrollTop = liveTranscriptContainer.scrollHeight;
         lastSpeakerInTranscript = currentSpeaker;
     };
@@ -420,38 +445,48 @@ document.addEventListener('DOMContentLoaded', async () => {
     const stopMeetingFlow = async () => {
         if (!isMeetingRecording) return;
         
+        // --- IMMEDIATE UI FEEDBACK ---
         isMeetingRecording = false;
+        activeRecordingModal.classList.remove('open'); // Close instantly
         clearInterval(meetingInterval);
-        transcript.stopTranscription();
-        audio.stopVisualizer(vadIndicator);
-        mediaRecorder.stop();
+        
+        // Restore sidebar buttons
+        if (btnStopRecordingSidebar) btnStopRecordingSidebar.style.display = 'none';
+        if (btnRecordMeeting) btnRecordMeeting.style.display = 'flex';
 
+        // --- ASYNC CLEANUP ---
         setTimeout(async () => {
-            const blob = new Blob(audioChunks, { type: 'audio/webm' });
-            const filename = `${activeMeetingTitle.textContent.replace(/ /g, '_')}_recording.webm`;
-            
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            a.click();
+            transcript.stopTranscription();
+            audio.stopVisualizer(vadIndicator);
+            mediaRecorder.stop();
 
-            if (meetingTranscript.trim()) {
-                openNoteModal({
-                    title: activeMeetingTitle.textContent,
-                    transcript: meetingTranscript,
-                    summary: summary.summarizeTranscript(meetingTranscript),
-                    date: new Date().toISOString().split('T')[0],
-                    time: new Date().toTimeString().split(' ')[0].substring(0, 5),
-                    isEvent: true // AUTOMATICALLY mark as true for meetings
-                });
-            }
+            // Wait a bit for the last mediaRecorder chunks
+            setTimeout(async () => {
+                const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                const filename = `${activeMeetingTitle.textContent.replace(/ /g, '_')}_recording.webm`;
+                
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.click();
 
-            activeRecordingModal.classList.remove('open');
-            audio.stopAllStreams();
-            refreshDashboard();
-            resetAudioUI();
-        }, 500);
+                if (meetingTranscript.trim()) {
+                    openNoteModal({
+                        title: activeMeetingTitle.textContent,
+                        transcript: meetingTranscript,
+                        summary: summary.summarizeTranscript(meetingTranscript),
+                        date: new Date().toISOString().split('T')[0],
+                        time: new Date().toTimeString().split(' ')[0].substring(0, 5),
+                        isEvent: true
+                    });
+                }
+
+                audio.stopAllStreams();
+                refreshDashboard();
+                resetAudioUI();
+            }, 300);
+        }, 0);
     };
 
     const setupSpeakerButtons = () => {
@@ -598,6 +633,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (err) { alert("Mic failed"); }
     };
 
+    btnRefreshMics.onclick = async () => {
+        btnRefreshMics.style.transform = 'rotate(360deg)';
+        btnRefreshMics.style.transition = 'transform 0.5s ease';
+        await updateMicList();
+        setTimeout(() => {
+            btnRefreshMics.style.transform = 'none';
+            btnRefreshMics.style.transition = 'none';
+        }, 500);
+    };
+
     btnConnectSystem.onclick = async () => {
         try {
             const stream = await audio.connectSystemAudio();
@@ -605,11 +650,36 @@ document.addEventListener('DOMContentLoaded', async () => {
             btnConnectSystem.textContent = 'Connected';
             btnConnectSystem.classList.add('btn-success');
             updateLevelMonitor(stream, systemLevelBar);
-        } catch (err) { alert(err.message); }
+        } catch (err) {
+            if (err.message === 'NO_AUDIO_TRACKS') {
+                // Try fallback: auto-connect via Virtual Mic if available
+                try {
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    const virtualMic = devices.find(d => d.kind === 'audioinput' && d.label.includes('Virtual_Microphone_Input'));
+                    
+                    if (virtualMic) {
+                        const stream = await audio.connectSystemViaVirtualMic(virtualMic.deviceId);
+                        systemStatusDot.style.background = '#2ecc71';
+                        btnConnectSystem.textContent = 'Connected (Virtual Mic)';
+                        btnConnectSystem.classList.add('btn-success');
+                        updateLevelMonitor(stream, systemLevelBar);
+                        recordingStatus.innerHTML = '<i class="ph ph-check-circle" style="color:#2ecc71;"></i> System audio connected via Virtual Mic — capturing mic + system audio.';
+                        return;
+                    }
+                } catch (fallbackErr) {
+                    console.error('Virtual Mic fallback failed:', fallbackErr);
+                }
+                // No Virtual Mic available — show helpful guidance
+                alert("No audio tracks found from screen share.\n\nTo capture system audio on Linux:\n1. Run ./setup_virtual_mic.sh in a terminal\n2. Click the refresh button next to the Microphone dropdown\n3. Select 'Virtual_Microphone_Input' as your mic — it captures both your voice and system audio.\n\nAlternatively, select a Chrome Tab (not Entire Screen) and check 'Share tab audio'.");
+            } else {
+                alert(err.message);
+            }
+        }
     };
 
     btnStartRecording.onclick = startMeetingFlow;
     btnStopRecording.onclick = stopMeetingFlow;
+    if (btnStopRecordingSidebar) btnStopRecordingSidebar.onclick = stopMeetingFlow;
 
     initApp();
 });
